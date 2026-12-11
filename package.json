@@ -5,7 +5,8 @@
         "watch": "mix watch",
         "watch-poll": "mix watch -- --watch-options-poll=1000",
         "hot": "mix watch --hot",
-        "production": "mix --production"
+        "production": "mix --production",
+        "test": "node --no-warnings --test 'tests/js/*.test.mjs'"
     },
     "devDependencies": {
         "@vue/compiler-sfc": "^3.2.33",
@@ -28,6 +29,7 @@
         "laravel-vapor": "^0.4.0",
         "lodash": "^4.17.21",
         "slug": "^0.9.1",
+        "stackblur-canvas": "^3.0.1",
         "vue": "^2.5.17",
         "vue-advanced-cropper": "^2.8.1",
         "vuedraggable": "^4.1.0",
