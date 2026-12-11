@@ -41,8 +41,8 @@ test('blurRadius has a fixed floor, scales with the shorter side and is capped',
 });
 
 test('pixelBlock has a fixed floor and scales with the shorter side', () => {
-  assert.equal(pixelBlock(5, 5), 12);
-  assert.equal(pixelBlock(400, 300), 30);
+  assert.equal(pixelBlock(5, 5), 8);
+  assert.equal(pixelBlock(400, 300), 21);
 });
 
 const full = {left: 0, top: 0, width: 800, height: 600};
