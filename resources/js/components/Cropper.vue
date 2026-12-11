@@ -21,7 +21,7 @@
             ref="clipper"
             :stencil-props="configs || {}"
             :src="imageUrl"
-            :default-size="defaultSize"
+            :default-size="cropperDefaultSize"
             @ready="onCropperReady"
           />
         </div>
@@ -107,6 +107,7 @@
           />
 
           <Button
+            ref="updateButton"
             @click.prevent="onSave"
             variant="solid"
             :label="__('Update')"
@@ -126,24 +127,10 @@
     clampShape,
     fileNameForMime,
     isUntouched,
+    wholeImage,
   } from '../regionMask';
 
   const PREVIEW_MAX_SIDE = 1000;
-
-  /* The crop box starts on the whole image (largest box that respects a forced
-   * aspect ratio), so "nothing changed" can be told apart from "cropped". */
-  function wholeImage({ imageSize, aspectRatio }) {
-    const min = aspectRatio && aspectRatio.minimum;
-    const max = aspectRatio && aspectRatio.maximum;
-    if (!min || !max || min !== max) {
-      return { width: imageSize.width, height: imageSize.height };
-    }
-    const ratio = min;
-    if (imageSize.width / imageSize.height > ratio) {
-      return { width: imageSize.height * ratio, height: imageSize.height };
-    }
-    return { width: imageSize.width, height: imageSize.width / ratio };
-  }
 
   export default {
     components: {
@@ -180,6 +167,11 @@
       cropAnyway() {
         return (this.image.mustCrop === true) && this.mustCrop;
       },
+      /* mustCrop keeps the library's own default crop box; otherwise the box
+       * starts on the whole image so "nothing changed" can be detected. */
+      cropperDefaultSize() {
+        return this.cropAnyway ? undefined : wholeImage;
+      },
       shapeStyle() {
         const base = this.coverBase;
         if (!this.zone || !base) {
@@ -197,7 +189,11 @@
       image: function (newValue) {
         if (newValue) {
           this.$nextTick(() => {
-            this.$refs.updateButton.focus();
+            const button = this.$refs.updateButton;
+            const el = button && (button.$el || button);
+            if (el && typeof el.focus === 'function') {
+              el.focus();
+            }
           })
         }
         this.reset();
@@ -225,7 +221,6 @@
         this.coverBase = null;
         this.previewBase = null;
       },
-      defaultSize: wholeImage,
       onCropperReady() {
         this.defaultCoordinates = { ...this.$refs.clipper.coordinates };
       },
@@ -242,6 +237,13 @@
         this.coverBase = null;
         this.previewBase = null;
         this.stage = 'crop';
+        /* The cropper was hidden meanwhile: re-measure it (a window resize in
+         * «Tapar zona» would otherwise leave it blank). */
+        this.$nextTick(() => {
+          if (this.$refs.clipper) {
+            this.$refs.clipper.refresh();
+          }
+        });
       },
       goToCover() {
         if (this.stage === 'cover' || !this.$refs.clipper) {
@@ -322,13 +324,17 @@
         ctx.drawImage(base, 0, 0);
         if (this.zone) {
           const k = base.width / this.coverBase.width;
+          /* Strength comes from the full-size zone, scaled to the preview. */
           applyRegionEffect(canvas, {
             x: this.zone.x * k,
             y: this.zone.y * k,
             w: this.zone.w * k,
             h: this.zone.h * k,
             kind: this.zone.kind,
-          }, this.effect);
+          }, this.effect, {
+            strengthFrom: { w: this.zone.w, h: this.zone.h },
+            scale: k,
+          });
         }
       },
       onShapeDown(event, mode) {
@@ -381,29 +387,44 @@
           return;
         }
 
-        let canvas;
-        if (this.stage === 'cover' && this.coverBase) {
-          canvas = this.coverBase;
-          if (this.zone) {
-            applyRegionEffect(canvas, this.zone, this.effect);
+        let fileData;
+        try {
+          let canvas;
+          if (this.stage === 'cover' && this.coverBase) {
+            /* Already the full-size cropped result; the effect only touches
+             * the zone box. */
+            canvas = this.coverBase;
+            if (this.zone) {
+              applyRegionEffect(canvas, this.zone, this.effect);
+            }
+          } else {
+            canvas = clipper.getResult().canvas;
           }
-        } else {
-          canvas = clipper.getResult().canvas;
+
+          /* The browser falls back to PNG for types it cannot encode (GIF,
+           * some WebP, octet-stream): trust what it really produced. */
+          const base64 = canvas.toDataURL(this.mime);
+          const produced = /^data:([^;,]+)/.exec(base64);
+          const mime = produced ? produced[1] : this.mime;
+          const fileName = fileNameForMime(this.image.file_name || '', mime);
+          const file = Converter(base64, mime, fileName);
+
+          fileData = {
+            file,
+            __media_urls__: {
+              __original__: base64,
+              default: base64,
+            },
+            name: file.name,
+            file_name: file.name,
+          };
+        } catch (error) {
+          console.error(error);
+          if (window.Nova && typeof window.Nova.error === 'function') {
+            window.Nova.error(typeof this.__ === 'function' ? this.__('No se pudo guardar la imagen') : 'No se pudo guardar la imagen');
+          }
+          return;
         }
-
-        const base64 = canvas.toDataURL(this.mime);
-        const fileName = fileNameForMime(this.image.file_name || '', this.mime);
-        const file = Converter(base64, this.mime, fileName);
-
-        let fileData = {
-          file,
-          __media_urls__: {
-            __original__: base64,
-            default: base64,
-          },
-          name: file.name,
-          file_name: file.name,
-        };
 
         this.$emit('crop-completed', fileData);
         this.$emit('close');

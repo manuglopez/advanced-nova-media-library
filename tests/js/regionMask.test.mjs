@@ -6,6 +6,9 @@ import {
   pixelBlock,
   isUntouched,
   fileNameForMime,
+  softenRadius,
+  effectStrength,
+  wholeImage,
 } from '../../resources/js/regionMask.js';
 
 test('clampShape cuts a shape that sticks out on the left', () => {
@@ -93,4 +96,59 @@ test('fileNameForMime fixes .bin, missing and mismatched extensions only', () =>
   assert.equal(fileNameForMime('a.png', 'image/jpeg'), 'a.jpg');
   assert.equal(fileNameForMime('a.b.bin', 'image/gif'), 'a.b.gif');
   assert.equal(fileNameForMime('a.bin', 'application/octet-stream'), 'a.bin');
+});
+
+test('softenRadius is max(2, round(block / 3))', () => {
+  assert.equal(softenRadius(8), 3);
+  assert.equal(softenRadius(21), 7);
+  assert.equal(softenRadius(3), 2);
+});
+
+test('effectStrength at scale 1 matches the full-size helpers', () => {
+  assert.deepEqual(effectStrength(400, 300), {blurRadius: 50, blurSide: 12, block: 21, soften: 7});
+  assert.deepEqual(effectStrength(5, 5), {blurRadius: 12, blurSide: 12, block: 8, soften: 3});
+});
+
+test('effectStrength for a preview scales the full-size numbers, not the preview zone', () => {
+  /* 1200x1200 zone shown at 1000/6000 = 1/6: block 86 -> 14 preview px. */
+  const full = effectStrength(1200, 1200);
+  assert.equal(full.block, 86);
+  const preview = effectStrength(1200, 1200, 1 / 6);
+  assert.equal(preview.block, 14);
+  assert.equal(preview.blurRadius, 30);
+  assert.equal(preview.blurSide, 2);
+  assert.equal(preview.soften, Math.round(softenRadius(86) / 6));
+  /* A 300 px zone shown at 30 px: computing from the preview size would floor to 8 px blocks. */
+  assert.equal(effectStrength(300, 300, 0.1).block, 2);
+  assert.equal(pixelBlock(30, 30), 8);
+});
+
+test('effectStrength never goes below 1 px in a preview', () => {
+  const s = effectStrength(10, 10, 0.01);
+  assert.ok(s.blurRadius >= 1 && s.blurSide >= 1 && s.block >= 1 && s.soften >= 1);
+});
+
+test('wholeImage is the full image when there is no constraint', () => {
+  assert.deepEqual(wholeImage({imageSize: {width: 800, height: 600}}), {width: 800, height: 600});
+});
+
+test('wholeImage fits a forced aspect ratio inside the image', () => {
+  const r = {minimum: 1, maximum: 1};
+  assert.deepEqual(wholeImage({imageSize: {width: 800, height: 600}, aspectRatio: r}), {width: 600, height: 600});
+  assert.deepEqual(wholeImage({imageSize: {width: 600, height: 800}, aspectRatio: r}), {width: 600, height: 600});
+});
+
+test('wholeImage respects a ratio range', () => {
+  const r = {minimum: 1, maximum: 1.5};
+  assert.deepEqual(wholeImage({imageSize: {width: 1200, height: 600}, aspectRatio: r}), {width: 900, height: 600});
+  assert.deepEqual(wholeImage({imageSize: {width: 800, height: 600}, aspectRatio: r}), {width: 800, height: 600});
+  assert.deepEqual(wholeImage({imageSize: {width: 400, height: 800}, aspectRatio: r}), {width: 400, height: 400});
+});
+
+test('wholeImage respects max size restrictions and ignores Infinity', () => {
+  const out = wholeImage({
+    imageSize: {width: 800, height: 600},
+    sizeRestrictions: {maxWidth: 400, maxHeight: Infinity, minWidth: 0, minHeight: 0},
+  });
+  assert.deepEqual(out, {width: 400, height: 300});
 });

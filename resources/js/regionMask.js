@@ -44,6 +44,63 @@ export function pixelBlock(w, h) {
   return Math.max(PIXEL_FLOOR, Math.round(Math.min(w, h) / 14));
 }
 
+/** Soften radius applied to a pixelated region: max(2, round(block / 3)). */
+export function softenRadius(block) {
+  return Math.max(2, Math.round(block / 3));
+}
+
+/**
+ * Effect strengths for a zone of `w` x `h` full-size pixels, optionally scaled
+ * for a reduced preview (`scale` = preview px per full-size px). The numbers
+ * always come from the FULL-SIZE zone, so the preview shows the same effect
+ * as the saved file, just drawn smaller.
+ */
+export function effectStrength(w, h, scale = 1) {
+  const fit = (value, floor) => Math.max(floor, Math.round(value * scale));
+  const block = pixelBlock(w, h);
+
+  return {
+    blurRadius: fit(blurRadius(w, h), 1),
+    blurSide: fit(BLUR_DOWNSCALE_SIDE, 1),
+    block: fit(block, 1),
+    soften: scale === 1 ? softenRadius(block) : fit(softenRadius(block), 1),
+  };
+}
+
+/**
+ * Largest crop box that starts the editor on "the whole image", respecting a
+ * forced / bounded aspect ratio and the stencil size restrictions.
+ */
+export function wholeImage({imageSize, aspectRatio, sizeRestrictions}) {
+  let width = imageSize.width;
+  let height = imageSize.height;
+
+  const min = aspectRatio && aspectRatio.minimum ? aspectRatio.minimum : 0;
+  const max = aspectRatio && aspectRatio.maximum ? aspectRatio.maximum : Infinity;
+  const ratio = width / height;
+  if (ratio > max) {
+    width = height * max;
+  } else if (ratio < min) {
+    height = width / min;
+  }
+
+  const r = sizeRestrictions || {};
+  const maxWidth = r.maxWidth > 0 ? r.maxWidth : Infinity;
+  const maxHeight = r.maxHeight > 0 ? r.maxHeight : Infinity;
+  const shrink = Math.min(1, maxWidth / width, maxHeight / height);
+  width *= shrink;
+  height *= shrink;
+
+  const grow = Math.max(1, (r.minWidth || 0) / width, (r.minHeight || 0) / height);
+  if (grow > 1) {
+    const fit = Math.min(grow, imageSize.width / width, imageSize.height / height);
+    width *= fit;
+    height *= fit;
+  }
+
+  return {width, height};
+}
+
 /**
  * True when saving would produce the same picture that was loaded: no
  * rotation, no zone, and the crop still equals the initial (full image) crop.
@@ -94,13 +151,13 @@ function newCanvas(width, height) {
   return canvas;
 }
 
-function hiddenRegion(source, w, h, effect) {
+function hiddenRegion(source, w, h, effect, strength) {
   const out = newCanvas(w, h);
   const ctx = out.getContext('2d');
   const shorter = Math.min(w, h);
 
   if (effect === 'pixelate') {
-    const block = pixelBlock(w, h);
+    const block = strength.block;
     const small = newCanvas(Math.max(1, Math.ceil(w / block)), Math.max(1, Math.ceil(h / block)));
     const smallCtx = small.getContext('2d');
     smallCtx.imageSmoothingEnabled = true;
@@ -110,14 +167,14 @@ function hiddenRegion(source, w, h, effect) {
     ctx.drawImage(small, 0, 0, small.width, small.height, 0, 0, w, h);
     /* Soften the block edges: still a clear mosaic, not hard-edged. Colours are
      * kept (no greyscale, no filter). */
-    canvasRGBA(out, 0, 0, w, h, Math.max(2, Math.round(block / 3)));
+    canvasRGBA(out, 0, 0, w, h, strength.soften);
 
     return out;
   }
 
   /* Blur: shrink hard first (nothing but colour blobs survives), grow back,
    * then stack blur on top. */
-  const factor = Math.min(1, BLUR_DOWNSCALE_SIDE / shorter);
+  const factor = Math.min(1, strength.blurSide / shorter);
   const small = newCanvas(Math.max(1, Math.ceil(w * factor)), Math.max(1, Math.ceil(h * factor)));
   const smallCtx = small.getContext('2d');
   smallCtx.imageSmoothingEnabled = true;
@@ -126,7 +183,7 @@ function hiddenRegion(source, w, h, effect) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(small, 0, 0, small.width, small.height, 0, 0, w, h);
-  canvasRGBA(out, 0, 0, w, h, blurRadius(w, h));
+  canvasRGBA(out, 0, 0, w, h, strength.blurRadius);
 
   return out;
 }
@@ -134,14 +191,20 @@ function hiddenRegion(source, w, h, effect) {
 /**
  * Hides a region of the canvas in place. `shape` is `{x, y, w, h, kind}` in
  * canvas pixels, `kind` is `rect` or `ellipse` (inscribed in the box).
+ *
+ * `options` is for reduced previews: `strengthFrom: {w, h}` is the full-size
+ * zone the strength is computed from, `scale` the preview px per full-size px.
+ * Only the zone box is copied, never the whole canvas.
  */
-export function applyRegionEffect(canvas, shape, effect) {
+export function applyRegionEffect(canvas, shape, effect, options = {}) {
   const box = clampShape(shape, {width: canvas.width, height: canvas.height});
   const ctx = canvas.getContext('2d');
+  const from = options.strengthFrom || box;
+  const strength = effectStrength(from.w, from.h, options.scale || 1);
 
   const region = newCanvas(box.w, box.h);
   region.getContext('2d').drawImage(canvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-  const hidden = hiddenRegion(region, box.w, box.h, effect);
+  const hidden = hiddenRegion(region, box.w, box.h, effect, strength);
 
   ctx.save();
   ctx.beginPath();
@@ -151,6 +214,9 @@ export function applyRegionEffect(canvas, shape, effect) {
     ctx.rect(box.x, box.y, box.w, box.h);
   }
   ctx.clip();
+  /* Clear first: drawing over the original would let transparent pixels of
+   * the hidden region show the face underneath (PNG/WebP with alpha). */
+  ctx.clearRect(box.x, box.y, box.w, box.h);
   ctx.drawImage(hidden, box.x, box.y);
   ctx.restore();
 }
