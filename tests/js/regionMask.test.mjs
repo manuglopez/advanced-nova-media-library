@@ -44,8 +44,8 @@ test('blurRadius has a fixed floor, scales with the shorter side and is capped',
 });
 
 test('pixelBlock has a fixed floor and scales with the shorter side', () => {
-  assert.equal(pixelBlock(5, 5), 8);
-  assert.equal(pixelBlock(400, 300), 21);
+  assert.equal(pixelBlock(5, 5), 10);
+  assert.equal(pixelBlock(400, 300), 30);
 });
 
 const full = {left: 0, top: 0, width: 800, height: 600};
@@ -98,29 +98,29 @@ test('fileNameForMime fixes .bin, missing and mismatched extensions only', () =>
   assert.equal(fileNameForMime('a.bin', 'application/octet-stream'), 'a.bin');
 });
 
-test('softenRadius is max(2, round(block / 3))', () => {
-  assert.equal(softenRadius(8), 3);
-  assert.equal(softenRadius(21), 7);
-  assert.equal(softenRadius(3), 2);
+test('softenRadius is max(3, round(block / 2))', () => {
+  assert.equal(softenRadius(10), 5);
+  assert.equal(softenRadius(30), 15);
+  assert.equal(softenRadius(4), 3);
 });
 
 test('effectStrength at scale 1 matches the full-size helpers', () => {
-  assert.deepEqual(effectStrength(400, 300), {blurRadius: 50, blurSide: 12, block: 21, soften: 7});
-  assert.deepEqual(effectStrength(5, 5), {blurRadius: 12, blurSide: 12, block: 8, soften: 3});
+  assert.deepEqual(effectStrength(400, 300), {blurRadius: 50, blurSide: 12, block: 30, soften: 15});
+  assert.deepEqual(effectStrength(5, 5), {blurRadius: 12, blurSide: 12, block: 10, soften: 5});
 });
 
 test('effectStrength for a preview scales the full-size numbers, not the preview zone', () => {
-  /* 1200x1200 zone shown at 1000/6000 = 1/6: block 86 -> 14 preview px. */
+  /* 1200x1200 zone shown at 1000/6000 = 1/6: block 120 -> 20 preview px. */
   const full = effectStrength(1200, 1200);
-  assert.equal(full.block, 86);
+  assert.equal(full.block, 120);
   const preview = effectStrength(1200, 1200, 1 / 6);
-  assert.equal(preview.block, 14);
+  assert.equal(preview.block, 20);
   assert.equal(preview.blurRadius, 30);
   assert.equal(preview.blurSide, 2);
-  assert.equal(preview.soften, Math.round(softenRadius(86) / 6));
-  /* A 300 px zone shown at 30 px: computing from the preview size would floor to 8 px blocks. */
-  assert.equal(effectStrength(300, 300, 0.1).block, 2);
-  assert.equal(pixelBlock(30, 30), 8);
+  assert.equal(preview.soften, Math.round(softenRadius(120) / 6));
+  /* A 300 px zone shown at 30 px: computing from the preview size would floor to 10 px blocks. */
+  assert.equal(effectStrength(300, 300, 0.1).block, 3);
+  assert.equal(pixelBlock(30, 30), 10);
 });
 
 test('effectStrength never goes below 1 px in a preview', () => {

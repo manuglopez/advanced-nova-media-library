@@ -5,7 +5,7 @@ import { canvasRGBA } from 'stackblur-canvas';
 const BLUR_FLOOR = 12;
 const BLUR_CAP = 180;
 const BLUR_DOWNSCALE_SIDE = 12;
-const PIXEL_FLOOR = 8;
+const PIXEL_FLOOR = 10;
 
 const EXTENSIONS = {
   'image/jpeg': {preferred: 'jpg', accepted: ['jpg', 'jpeg']},
@@ -39,14 +39,14 @@ export function blurRadius(w, h) {
   return Math.min(BLUR_CAP, Math.max(BLUR_FLOOR, Math.round(Math.min(w, h) / 6)));
 }
 
-/** Pixelate block size in px: max(8, shorter side / 14). */
+/** Pixelate block size in px: max(10, shorter side / 10). */
 export function pixelBlock(w, h) {
-  return Math.max(PIXEL_FLOOR, Math.round(Math.min(w, h) / 14));
+  return Math.max(PIXEL_FLOOR, Math.round(Math.min(w, h) / 10));
 }
 
-/** Soften radius applied to a pixelated region: max(2, round(block / 3)). */
+/** Soften radius applied to a pixelated region: max(3, round(block / 2)). */
 export function softenRadius(block) {
-  return Math.max(2, Math.round(block / 3));
+  return Math.max(3, Math.round(block / 2));
 }
 
 /**
